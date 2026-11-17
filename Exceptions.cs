@@ -9,6 +9,30 @@ namespace ShopSavvy.DataApi
     {
         public ShopSavvyApiException(string message) : base(message) { }
         public ShopSavvyApiException(string message, Exception innerException) : base(message, innerException) { }
+
+        /// <summary>
+        /// Machine-readable error code from the API's error_detail, for example
+        /// "ERR_RATE_LIMIT". Null when the server did not send one (older responses).
+        /// </summary>
+        public string? Code { get; internal set; }
+
+        /// <summary>One-line fix suggested by the API (error_detail.action), or null.</summary>
+        public string? Action { get; internal set; }
+
+        /// <summary>Documentation link for this error code (error_detail.docs_url), or null.</summary>
+        public string? DocsUrl { get; internal set; }
+
+        /// <summary>Request id (meta.request_id); quote it when contacting support. Null if absent.</summary>
+        public string? RequestId { get; internal set; }
+
+        /// <summary>HTTP status code of the response, or null for errors with no HTTP response.</summary>
+        public int? StatusCode { get; internal set; }
+
+        /// <summary>
+        /// Seconds from the Retry-After response header, or null. Only meaningful for
+        /// ERR_RATE_LIMIT.
+        /// </summary>
+        public int? RetryAfterSeconds { get; internal set; }
     }
 
     /// <summary>
@@ -45,6 +69,17 @@ namespace ShopSavvy.DataApi
     {
         public ShopSavvyRateLimitException(string message) : base(message) { }
         public ShopSavvyRateLimitException(string message, Exception innerException) : base(message, innerException) { }
+    }
+
+    /// <summary>
+    /// Exception thrown for ERR_CREDITS_EXHAUSTED (HTTP 429). Do not retry: credits come back
+    /// when the billing period resets or the plan is upgraded. Deliberately not a
+    /// <see cref="ShopSavvyRateLimitException"/>, so retry-on-rate-limit code cannot loop on it.
+    /// </summary>
+    public class ShopSavvyCreditsExhaustedException : ShopSavvyApiException
+    {
+        public ShopSavvyCreditsExhaustedException(string message) : base(message) { }
+        public ShopSavvyCreditsExhaustedException(string message, Exception innerException) : base(message, innerException) { }
     }
 
     /// <summary>

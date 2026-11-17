@@ -16,7 +16,7 @@ The official SDK for the [ShopSavvy Data API](https://shopsavvy.com/data) in C# 
 
 - `ShopSavvyDataApiClient.cs`: the client
 - `Models.cs`: response models and `ShopSavvySdk.Version`
-- `Exceptions.cs`: error types
+- `Exceptions.cs`: error types; every `ShopSavvyApiException` carries `Code`, `Action`, `DocsUrl`, `RequestId`, `StatusCode`, `RetryAfterSeconds`. `ShopSavvyCreditsExhaustedException` (ERR_CREDITS_EXHAUSTED) is deliberately not a `ShopSavvyRateLimitException`
 - `ShopSavvy.DataApi.csproj`: package metadata
 - `tests/ShopSavvy.DataApi.Tests/`: xUnit tests with a stub `HttpMessageHandler`
 
@@ -41,6 +41,7 @@ dotnet build -warnaserror
 - `availability` is `"in"` or `"out"` and is absent when unknown. Treat absent as unknown, never as in stock. `currency` on a history point can be null; never assume USD for it.
 - Map errors from `error_detail.code` (`ERR_AUTH_MISSING`, `ERR_RATE_LIMIT`, `ERR_CREDITS_EXHAUSTED`, ...), not from the HTTP status: two different codes share 429. Surface `Retry-After` on `ERR_RATE_LIMIT`.
 - Authenticate with `Authorization: Bearer <key>`. Examples and docs read the key from the `SHOPSAVVY_API_KEY` environment variable.
+- Never add automatic retries; callers decide.
 - Public methods are async and end in `Async` (`GetProductsAsync`, ...).
 - Newtonsoft.Json attributes keep the API field names.
 - Version lives in `<Version>` in `ShopSavvy.DataApi.csproj` and `ShopSavvySdk.Version` in `Models.cs`. Bump it in the same change as any public API change.
@@ -48,7 +49,7 @@ dotnet build -warnaserror
 ## Testing
 
 - Unit tests must run offline: mock HTTP and use recorded fixtures. Use obviously fake keys (`ss_test_...`).
-- Tests inject a stub `HttpMessageHandler`; fixture keys look like `ss_test_abc123`.
+- Error tests (`ErrorTests.cs`) run against a real local `HttpListener`; other tests inject a stub `HttpMessageHandler`; fixture keys look like `ss_test_abc123`.
 - When adding an endpoint or field, add a fixture copied from a real response shape in the API docs or OpenAPI spec, and a test that parses it.
 - Run the full test command above before committing.
 

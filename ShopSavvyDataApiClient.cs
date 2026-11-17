@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace ShopSavvy.DataApi
 {
@@ -496,7 +497,7 @@ namespace ShopSavvy.DataApi
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw CreateExceptionFromResponse(response.StatusCode, responseContent);
+                    throw CreateExceptionFromResponse(response, responseContent);
                 }
 
                 var apiResponse = JsonConvert.DeserializeObject<ApiResponse<T>>(responseContent);
@@ -539,7 +540,7 @@ namespace ShopSavvy.DataApi
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw CreateExceptionFromResponse(response.StatusCode, responseContent);
+                    throw CreateExceptionFromResponse(response, responseContent);
                 }
 
                 var result = JsonConvert.DeserializeObject<T>(responseContent);
@@ -555,27 +556,61 @@ namespace ShopSavvy.DataApi
             }
         }
 
-        private static Exception CreateExceptionFromResponse(System.Net.HttpStatusCode statusCode, string responseContent)
+        private static Exception CreateExceptionFromResponse(HttpResponseMessage response, string responseContent)
         {
+            var statusCode = response.StatusCode;
             var errorMessage = "Unknown error";
+            string? code = null, action = null, docsUrl = null, requestId = null;
             try
             {
-                var errorResponse = JsonConvert.DeserializeObject<dynamic>(responseContent);
-                errorMessage = errorResponse?.error?.ToString() ?? errorMessage;
+                var errorResponse = JObject.Parse(responseContent);
+                errorMessage = errorResponse["error"]?.ToString() ?? errorMessage;
+                if (errorResponse["error_detail"] is JObject detail)
+                {
+                    code = detail["code"]?.ToString();
+                    action = detail["action"]?.ToString();
+                    docsUrl = detail["docs_url"]?.ToString();
+                }
+                requestId = (errorResponse["meta"] as JObject)?["request_id"]?.ToString();
             }
-            catch
+            catch (JsonException)
             {
                 errorMessage = responseContent;
             }
 
-            return (int)statusCode switch
+            int? retryAfterSeconds = null;
+            if (response.Headers.TryGetValues("Retry-After", out var retryValues)
+                && int.TryParse(retryValues.FirstOrDefault()?.Trim(), out var seconds) && seconds >= 0)
             {
-                401 => new ShopSavvyAuthenticationException("Authentication failed. Check your API key."),
-                404 => new ShopSavvyNotFoundException("Resource not found"),
-                422 => new ShopSavvyValidationException("Request validation failed. Check your parameters."),
-                429 => new ShopSavvyRateLimitException("Rate limit exceeded. Please slow down your requests."),
-                _ => new ShopSavvyApiException($"HTTP {(int)statusCode}: {errorMessage}")
-            };
+                retryAfterSeconds = seconds;
+            }
+
+            // The code decides the type when present (two different codes share HTTP 429); the
+            // HTTP status decides for older responses that carry no error_detail.
+            ShopSavvyApiException exception;
+            if (code == "ERR_CREDITS_EXHAUSTED")
+            {
+                exception = new ShopSavvyCreditsExhaustedException(errorMessage);
+            }
+            else
+            {
+                exception = (int)statusCode switch
+                {
+                    401 => new ShopSavvyAuthenticationException("Authentication failed. Check your API key."),
+                    404 => new ShopSavvyNotFoundException("Resource not found"),
+                    422 => new ShopSavvyValidationException("Request validation failed. Check your parameters."),
+                    429 => new ShopSavvyRateLimitException("Rate limit exceeded. Please slow down your requests."),
+                    _ => new ShopSavvyApiException($"HTTP {(int)statusCode}: {errorMessage}")
+                };
+            }
+
+            exception.Code = code;
+            exception.Action = action;
+            exception.DocsUrl = docsUrl;
+            exception.RequestId = requestId;
+            exception.StatusCode = (int)statusCode;
+            exception.RetryAfterSeconds = retryAfterSeconds;
+            return exception;
         }
 
         public void Dispose()
