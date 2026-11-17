@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Documentation](https://img.shields.io/badge/docs-shopsavvy.com-blue)](https://shopsavvy.com/data/documentation)
 
-Official C# SDK for the [ShopSavvy Data API](https://shopsavvy.com/data). Access comprehensive product data, real-time pricing, and historical price trends across **tens of thousands of retailers** and **30M+ products**.
+Official C# SDK for the [ShopSavvy Data API](https://shopsavvy.com/data). Access product data, real-time pricing, and historical price trends across **tens of thousands of retailers** and **30M+ products**.
 
 ### In-Store Prices (user-collected)
 
@@ -21,18 +21,34 @@ foreach (var inStore in response.Data[0].InStorePrices)
 
 ## ⚡ 30-Second Quick Start
 
+Set `SHOPSAVVY_API_KEY` to your key, then:
+
 ```csharp
 // Install
 // dotnet add package ShopSavvy.Sdk
 
-// Use
+using System;
+using System.Linq;
 using ShopSavvy.DataApi;
 
-var client = new ShopSavvyDataApiClient("ss_live_your_api_key_here");
-var product = await client.GetProductDetailsAsync("012345678901");
-var offers = await client.GetOffersAsync("012345678901");   // one entry per product, each with Offers
-var bestPrice = offers.Data[0].Offers.Where(o => o.Price.HasValue).MinBy(o => o.Price);
-Console.WriteLine($"{product.Data.Title} - Best price: ${bestPrice.Price:F2} at {bestPrice.Retailer}");
+using var client = new ShopSavvyDataApiClient(Environment.GetEnvironmentVariable("SHOPSAVVY_API_KEY")!);
+
+// 611247373064 is a Keurig K-Mini
+var response = await client.GetOffersAsync("611247373064");
+var cheapest = response.Data
+    .SelectMany(product => product.Offers)
+    .Where(offer => offer.Price.HasValue)
+    .OrderBy(offer => offer.Price)
+    .FirstOrDefault();
+
+if (cheapest == null)
+{
+    Console.WriteLine("No priced offers found");
+}
+else
+{
+    Console.WriteLine($"Cheapest: ${cheapest.Price:F2} at {cheapest.Retailer}");
+}
 ```
 
 ## 🚀 Installation & Setup
@@ -52,15 +68,40 @@ dotnet add package ShopSavvy.Sdk
 ### PackageReference
 
 ```xml
-<PackageReference Include="ShopSavvy.Sdk" Version="1.5.0" />
+<PackageReference Include="ShopSavvy.Sdk" Version="1.6.0" />
 ```
 
 ### Get Your API Key
 
-1. **Sign up**: Visit [shopsavvy.com/data](https://shopsavvy.com/data)
-2. **Choose plan**: Select based on your usage needs  
-3. **Get API key**: Copy from your dashboard
-4. **Test**: Run the 30-second example above
+Get an API key at [shopsavvy.com/data/api-keys](https://shopsavvy.com/data/api-keys) after starting a plan, then set it as `SHOPSAVVY_API_KEY` and run the 30-second example above.
+
+## Errors, rate limits and credits
+
+Every API error is a `ShopSavvyApiException` (or a subclass such as `ShopSavvyAuthenticationException`) with `Code` (for example `ERR_RATE_LIMIT`), `Action` (a one-line fix), `DocsUrl`, `RequestId`, `StatusCode` and `RetryAfterSeconds` (parsed from the `Retry-After` header, null if absent). These are null when an older server did not send them.
+
+Two different problems both arrive as HTTP 429, so they are two types: `ShopSavvyRateLimitException` means wait and retry, `ShopSavvyCreditsExhaustedException` means stop (credits return when the billing period resets or the plan is upgraded). The SDK never retries for you.
+
+```csharp
+try
+{
+    await client.GetOffersAsync("611247373064");
+}
+catch (ShopSavvyRateLimitException ex)
+{
+    await Task.Delay(TimeSpan.FromSeconds(ex.RetryAfterSeconds ?? 1));
+    await client.GetOffersAsync("611247373064"); // retry once
+}
+catch (ShopSavvyCreditsExhaustedException ex)
+{
+    Console.WriteLine($"Credits exhausted, not retrying: {ex.Action} ({ex.DocsUrl})");
+}
+catch (ShopSavvyApiException ex)
+{
+    Console.WriteLine($"{ex.Code}: {ex.Action} ({ex.DocsUrl})");
+}
+```
+
+Error codes are listed at [shopsavvy.com/data/documentation/errors](https://shopsavvy.com/data/documentation/errors).
 
 ## 📖 Complete API Reference
 
@@ -577,4 +618,4 @@ Plans and the 14-day trial are at [shopsavvy.com/data](https://shopsavvy.com/dat
 
 ---
 
-**Ready to get started?** [Sign up for your API key](https://shopsavvy.com/data) • **Need help?** [Contact us](mailto:business@shopsavvy.com)
+**Ready to get started?** [Get an API key](https://shopsavvy.com/data/api-keys) • **Need help?** [Contact us](mailto:business@shopsavvy.com)
